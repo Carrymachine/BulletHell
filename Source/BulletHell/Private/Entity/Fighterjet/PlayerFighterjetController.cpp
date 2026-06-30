@@ -1,11 +1,25 @@
 #include "Entity/Fighterjet/PlayerFighterjetController.h"
 
+#include "Blueprint/UserWidget.h"
 #include "Entity/Fighterjet/PlayerFighterjet.h"
+#include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
+#include "UI/BulletHellMenuWidget.h"
 
 APlayerFighterjetController::APlayerFighterjetController()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	bShowMouseCursor = false;
+	PauseMenuWidgetClass = UBulletHellPauseMenuWidget::StaticClass();
+}
+
+void APlayerFighterjetController::BeginPlay()
+{
+	Super::BeginPlay();
+
+	UGameplayStatics::SetGamePaused(this, false);
+	bShowMouseCursor = false;
+	SetInputMode(FInputModeGameOnly());
 }
 
 void APlayerFighterjetController::PlayerTick(float DeltaTime)
@@ -19,6 +33,23 @@ void APlayerFighterjetController::PlayerTick(float DeltaTime)
 	}
 
 	UpdateAimAndFlight(Fighterjet);
+}
+
+void APlayerFighterjetController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+
+	if (!InputComponent)
+	{
+		return;
+	}
+
+	FInputKeyBinding& EscapeBinding = InputComponent->BindKey(
+		EKeys::Escape,
+		IE_Pressed,
+		this,
+		&APlayerFighterjetController::TogglePauseMenu);
+	EscapeBinding.bExecuteWhenPaused = true;
 }
 
 float APlayerFighterjetController::ApplyDeadZone(float Value) const
@@ -94,4 +125,58 @@ void APlayerFighterjetController::UpdateAimAndFlight(APlayerFighterjet* Fighterj
 	Fighterjet->SetAimSideAlpha(AimInput.X);
 	Fighterjet->SetAimPitchAlpha(AimInput.Y);
 	Fighterjet->SetFlightControlInput(AimInput);
+}
+
+void APlayerFighterjetController::TogglePauseMenu()
+{
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		HidePauseMenu();
+		return;
+	}
+
+	ShowPauseMenu();
+}
+
+void APlayerFighterjetController::ShowPauseMenu()
+{
+	if (!PauseMenuWidgetClass)
+	{
+		return;
+	}
+
+	// 게임을 멈춘 뒤 UI 입력 모드로 전환하되, ESC 입력은 컨트롤러가 계속 받을 수 있게 GameAndUI를 사용한다.
+	UGameplayStatics::SetGamePaused(this, true);
+
+	if (!PauseMenuWidget)
+	{
+		PauseMenuWidget = CreateWidget<UBulletHellMenuWidget>(this, PauseMenuWidgetClass);
+	}
+
+	if (PauseMenuWidget && !PauseMenuWidget->IsInViewport())
+	{
+		PauseMenuWidget->AddToViewport(100);
+	}
+
+	bShowMouseCursor = true;
+	FInputModeGameAndUI InputMode;
+	if (PauseMenuWidget)
+	{
+		InputMode.SetWidgetToFocus(PauseMenuWidget->TakeWidget());
+	}
+	InputMode.SetHideCursorDuringCapture(false);
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(InputMode);
+}
+
+void APlayerFighterjetController::HidePauseMenu()
+{
+	if (PauseMenuWidget && PauseMenuWidget->IsInViewport())
+	{
+		PauseMenuWidget->RemoveFromParent();
+	}
+
+	UGameplayStatics::SetGamePaused(this, false);
+	bShowMouseCursor = false;
+	SetInputMode(FInputModeGameOnly());
 }
